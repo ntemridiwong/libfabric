@@ -188,6 +188,29 @@ static void efa_device_set_cntr_max_values(struct efa_device *efa_device)
 }
 
 /**
+ * @brief set the completion action capabilities from the device
+ *
+ * The query fails on devices and kernels without completion actions. The caps
+ * then stay zero, and efa_device_support_comp_action() reports no support.
+ *
+ * @param	efa_device[in,out]	pointer to a struct efa_device
+ */
+static void efa_device_set_comp_action_caps(struct efa_device *efa_device)
+{
+#if HAVE_EFADV_COMP_ACTION
+	struct ibv_comp_action_caps caps = {0};
+	int err;
+
+	efa_device->comp_action_caps = (struct ibv_comp_action_caps){0};
+	err = ibv_query_comp_action_caps(efa_device->ibv_ctx, &caps);
+	if (err)
+		EFA_INFO_ERRNO(FI_LOG_FABRIC, "ibv_query_comp_action_caps", err);
+	else
+		efa_device->comp_action_caps = caps;
+#endif
+}
+
+/**
  * @brief query the port's effective speed in 100 Mb/s units
  *
  * @param	efa_device[in,out]	pointer to a struct efa_device
@@ -254,6 +277,7 @@ int efa_device_construct_data(struct efa_device *efa_device,
 	efa_device->device_caps = 0;
 #endif
 	efa_device_set_cntr_max_values(efa_device);
+	efa_device_set_comp_action_caps(efa_device);
 	efa_device_set_port_speed(efa_device);
 	efa_device->rdm_info = NULL;
 	err = efa_prov_info_alloc(&efa_device->rdm_info, efa_device, FI_EP_RDM);
@@ -643,13 +667,22 @@ bool efa_device_support_wide_wqe(void)
 #if HAVE_EFADV_COMP_ACTION
 bool efa_device_support_comp_action(void)
 {
+	const struct ibv_comp_action_caps *caps;
+	/*
+	 * TODO: confirm both trigger bits are required. Assumed because
+	 * efa_qp_create() always requests both completion action QP flags.
+	 */
+	const uint32_t wr_trigger_caps = IBV_COMP_ACTION_CAP_WR_TRIGGER |
+					 IBV_COMP_ACTION_CAP_WR_TRIGGER_WITH_DATA;
+
 	assert(g_efa_selected_device_cnt > 0);
 
 	if (!efa_env.enable_comp_action)
 		return false;
 
-	return g_efa_selected_device_list[0].device_caps &
-	       EFADV_DEVICE_ATTR_CAPS_COMP_ACTION;
+	caps = &g_efa_selected_device_list[0].comp_action_caps;
+	return (caps->cap_flags & wr_trigger_caps) == wr_trigger_caps &&
+	       caps->max_mem_actions && caps->max_trigger_ids;
 }
 #else
 bool efa_device_support_comp_action(void)

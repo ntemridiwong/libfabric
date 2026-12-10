@@ -18,6 +18,9 @@ struct efa_device {
 	struct ibv_context	*ibv_ctx;
 	struct ibv_device_attr	ibv_attr;
 	struct efadv_device_attr efa_attr;
+#if HAVE_EFADV_COMP_ACTION
+	struct ibv_comp_action_caps comp_action_caps;
+#endif
 	struct ibv_port_attr	ibv_port_attr;
 	union ibv_gid		ibv_gid;
 	uint32_t		device_caps;

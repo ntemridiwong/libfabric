@@ -217,11 +217,11 @@ efa_comp_action_wr_init(struct efa_base_ep *base_ep,
 	uint64_t fb = fields->feature_bits;
 	uint64_t unknown =
 		fb & ~(uint64_t) EFA_EXTENDED_MSG_SUPPORTED_FEATURE_BITS;
-	uint32_t supp_ops =
-		base_ep->domain->device->efa_attr.comp_action_supp_ops;
+	uint32_t supp_ops = base_ep->domain->device->comp_action_caps
+				    .mem_supported_wr_trigger_ops;
 	uint32_t remote_op = (flags & FI_REMOTE_CQ_DATA) ?
-		EFADV_DEVICE_ATTR_COMP_ACTION_SUPPORTED_OP_REMOTE_RDMA_WRITE_IMM :
-		EFADV_DEVICE_ATTR_COMP_ACTION_SUPPORTED_OP_REMOTE_RDMA_WRITE;
+		IBV_COMP_ACTION_OP_REMOTE_RDMA_WRITE_IMM :
+		IBV_COMP_ACTION_OP_REMOTE_RDMA_WRITE;
 
 	/*
 	 * Checked before the endpoint state so a descriptor built against a
@@ -259,7 +259,7 @@ efa_comp_action_wr_init(struct efa_base_ep *base_ep,
 	 * the remote one on its completion at the target.
 	 */
 	if (((fb & FI_EFA_LOCAL_ACTION_ID) &&
-	     !(supp_ops & EFADV_DEVICE_ATTR_COMP_ACTION_SUPPORTED_OP_RDMA_WRITE)) ||
+	     !(supp_ops & IBV_COMP_ACTION_OP_RDMA_WRITE)) ||
 	    ((fb & FI_EFA_REMOTE_ACTION_ID) && !(supp_ops & remote_op))) {
 		EFA_WARN(FI_LOG_EP_DATA,
 			 "The device cannot trigger the requested completion "

@@ -958,6 +958,7 @@ static int
 efa_domain_query_max_comp_actions(struct fid_domain *domain_fid,
 				  uint32_t *max_comp_actions)
 {
+	const struct ibv_comp_action_caps *caps;
 	struct efa_domain *domain;
 
 	if (!max_comp_actions)
@@ -965,9 +966,14 @@ efa_domain_query_max_comp_actions(struct fid_domain *domain_fid,
 
 	domain = container_of(domain_fid, struct efa_domain,
 			      util_domain.domain_fid);
+	caps = &domain->device->comp_action_caps;
 
+	/*
+	 * Each action takes one memory action and one trigger ID, so the
+	 * smaller of the two limits is how many can be created.
+	 */
 	*max_comp_actions = efa_device_support_comp_action() ?
-		domain->device->efa_attr.max_comp_actions : 0;
+		MIN(caps->max_mem_actions, caps->max_trigger_ids) : 0;
 	return FI_SUCCESS;
 }
 
@@ -981,7 +987,7 @@ efa_domain_query_comp_action_supp_ops(struct fid_domain *domain_fid,
 				      uint64_t *supp_ops)
 {
 	struct efa_domain *domain;
-	uint32_t efadv_ops;
+	uint32_t ibv_ops;
 
 	if (!supp_ops)
 		return -FI_EINVAL;
@@ -993,13 +999,12 @@ efa_domain_query_comp_action_supp_ops(struct fid_domain *domain_fid,
 	if (!efa_device_support_comp_action())
 		return FI_SUCCESS;
 
-	efadv_ops = domain->device->efa_attr.comp_action_supp_ops;
-	if (efadv_ops & EFADV_DEVICE_ATTR_COMP_ACTION_SUPPORTED_OP_RDMA_WRITE)
+	ibv_ops = domain->device->comp_action_caps.mem_supported_wr_trigger_ops;
+	if (ibv_ops & IBV_COMP_ACTION_OP_RDMA_WRITE)
 		*supp_ops |= FI_EFA_COMP_ACTION_OP_WRITE;
-	if (efadv_ops & EFADV_DEVICE_ATTR_COMP_ACTION_SUPPORTED_OP_REMOTE_RDMA_WRITE)
+	if (ibv_ops & IBV_COMP_ACTION_OP_REMOTE_RDMA_WRITE)
 		*supp_ops |= FI_EFA_COMP_ACTION_OP_REMOTE_WRITE;
-	if (efadv_ops &
-	    EFADV_DEVICE_ATTR_COMP_ACTION_SUPPORTED_OP_REMOTE_RDMA_WRITE_IMM)
+	if (ibv_ops & IBV_COMP_ACTION_OP_REMOTE_RDMA_WRITE_IMM)
 		*supp_ops |= FI_EFA_COMP_ACTION_OP_REMOTE_WRITE_CQ_DATA;
 	return FI_SUCCESS;
 }
