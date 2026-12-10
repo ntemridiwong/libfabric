@@ -426,8 +426,8 @@ struct fi_efa_msg_rma {
 	uint64_t feature_bits;   /* which members below are valid (FI_EFA_*) */
 	uint32_t local_id;       /* action executed at the initiator */
 	uint32_t remote_id;      /* action executed at the target */
-	uint64_t local_value;    /* value its memory write sets */
-	uint64_t remote_value;   /* value its memory write sets */
+	uint64_t local_value;    /* offset << 32 | value its write sets */
+	uint64_t remote_value;   /* offset << 32 | value its write sets */
 };
 ```
 
@@ -446,9 +446,13 @@ leaving what this flag means untouched.
   action fires by its `fid_efa_comp_action_get_id()` value.
 
 *FI_EFA_LOCAL_ACTION_VALUE* / *FI_EFA_REMOTE_ACTION_VALUE*
-: Supply the value that action's memory write sets, truncated to the action's
-  *mem_modify_size*. An action may be attached without a value (leave the bit
-  unset), which the device treats as its default operand.
+: Supply the 64-bit operand of that action's memory write, which the provider
+  passes to the device unchanged. The low 32 bits hold the value, of which the
+  low *mem_modify_size* bytes are written. The high 32 bits hold the byte offset
+  into the action's target; since *mem_size* must equal *mem_modify_size*, the
+  offset must be 0, and a non-zero offset completes the work request in error.
+  An action may be attached without a value (leave the bit unset), which the
+  device treats as its default operand.
 
 Constraints:
 
@@ -497,8 +501,8 @@ struct fi_efa_op_rma {
 	uint64_t feature_bits;   /* which members below are valid (FI_EFA_*) */
 	uint32_t local_id;       /* action executed at the initiator */
 	uint32_t remote_id;      /* action executed at the target */
-	uint64_t local_value;    /* value its memory write sets */
-	uint64_t remote_value;   /* value its memory write sets */
+	uint64_t local_value;    /* offset << 32 | value its write sets */
+	uint64_t remote_value;   /* offset << 32 | value its write sets */
 };
 ```
 

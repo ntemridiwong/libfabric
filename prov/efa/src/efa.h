@@ -127,9 +127,9 @@ struct efa_comp_action_wr {
 	uint32_t local_action_id;
 	uint32_t remote_action_id;
 	/*
-	 * The action's device operand: one 64-bit word holding the value the
-	 * action writes, as the efadv setter and the WQE field take it; the
-	 * device truncates it to the action's mem_modify_size.
+	 * The action's device operand, passed through from the application in
+	 * SET_INITIATOR_OFF_VAL form: the byte offset into the target in the
+	 * high 32 bits, the value in the low 32.
 	 */
 	uint64_t local_action_data;
 	uint64_t remote_action_data;

@@ -106,42 +106,38 @@ EFA_PROD_STATIC_INLINE int efa_ibv_req_notify_cq(struct efa_ibv_cq *ibv_cq, int 
 #if HAVE_EFADV_COMP_ACTION
 /*
  * Attach the local and/or remote completion action(s) described by @sig to the
- * work request currently being built on the ibv_qp_ex, using the rdma-core
- * efadv WR setters. @sig may be NULL (or have feature_bits == 0), meaning no
+ * work request currently being built on the ibv_qp_ex, using the generic
+ * verbs WR setters. @sig may be NULL (or have feature_bits == 0), meaning no
  * actions to attach.
  *
- * The efadv setters take the whole 64-bit device operand, so the packed value
- * and entry index are passed through as-is.
+ * The data operand follows IBV_COMP_MEM_ACTION_SET_INITIATOR_OFF_VAL:
+ * byte offset in the high 32 bits, value in the low 32 bits.
  */
 static inline void
 efa_ibv_attach_comp_actions(struct efa_qp *qp,
 			    const struct efa_comp_action_wr *sig)
 {
-	struct efadv_qp *efadv_qp;
-
 	if (!sig || !sig->feature_bits)
 		return;
 
-	efadv_qp = efadv_qp_from_ibv_qp_ex(qp->ibv_qp_ex);
-
 	if (sig->feature_bits & FI_EFA_LOCAL_ACTION_ID) {
 		if (sig->feature_bits & FI_EFA_LOCAL_ACTION_VALUE)
-			efadv_wr_set_local_comp_action_with_data(
-				efadv_qp, sig->local_action_id,
+			ibv_wr_set_local_comp_action_with_data(
+				qp->ibv_qp_ex, sig->local_action_id,
 				sig->local_action_data);
 		else
-			efadv_wr_set_local_comp_action(efadv_qp,
-						       sig->local_action_id);
+			ibv_wr_set_local_comp_action(qp->ibv_qp_ex,
+						     sig->local_action_id);
 	}
 
 	if (sig->feature_bits & FI_EFA_REMOTE_ACTION_ID) {
 		if (sig->feature_bits & FI_EFA_REMOTE_ACTION_VALUE)
-			efadv_wr_set_remote_comp_action_with_data(
-				efadv_qp, sig->remote_action_id,
+			ibv_wr_set_remote_comp_action_with_data(
+				qp->ibv_qp_ex, sig->remote_action_id,
 				sig->remote_action_data);
 		else
-			efadv_wr_set_remote_comp_action(efadv_qp,
-							sig->remote_action_id);
+			ibv_wr_set_remote_comp_action(qp->ibv_qp_ex,
+						      sig->remote_action_id);
 	}
 }
 #endif

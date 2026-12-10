@@ -396,8 +396,8 @@ int efa_qp_create(struct efa_qp **qp, struct ibv_qp_init_attr_ex *init_attr_ex,
 #endif
 #if HAVE_EFADV_COMP_ACTION
 		if (comp_action_enabled) {
-			efa_attr.wr_flags |= EFADV_WR_EX_WITH_COMP_ACTION;
-			efa_attr.wr_flags |= EFADV_WR_EX_WITH_COMP_ACTION_WITH_DATA;
+			init_attr_ex->send_ops_flags |= IBV_QP_EX_WITH_COMP_ACTION;
+			init_attr_ex->send_ops_flags |= IBV_QP_EX_WITH_COMP_ACTION_WITH_DATA;
 		}
 #endif
 		(*qp)->ibv_qp = efadv_create_qp_ex(
