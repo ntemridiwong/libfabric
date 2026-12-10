@@ -56,13 +56,14 @@ struct efa_domain {
 #if HAVE_EFADV_COMP_ACTION
 /*
  * Provider object backing a public completion-action handle. The public struct
- * is the first member so it is recovered with container_of; the efadv handle
+ * is the first member so it is recovered with container_of; the ibv handle
  * owns the kernel resource. The application owns the lifetime of the object
  * (create/close), so no provider-side bookkeeping is needed.
  */
 struct efa_comp_action {
 	struct fid_efa_comp_action comp_action;
-	struct efadv_mem_comp_action *efadv_action;
+	struct ibv_comp_mem_action *ibv_action;
+	struct ibv_buf *ibv_buf;
 };
 #endif
 

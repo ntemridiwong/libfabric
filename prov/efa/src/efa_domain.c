@@ -737,10 +737,12 @@ static int efa_comp_action_close(struct fid *fid)
 		container_of(fid, struct efa_comp_action, comp_action.fid);
 	int ret;
 
-	ret = efadv_destroy_comp_action(&action->efadv_action->comp_action);
+	ret = ibv_destroy_comp_action(&action->ibv_action->comp_action);
 	if (ret)
 		EFA_WARN(FI_LOG_DOMAIN,
-			 "efadv_destroy_comp_action failed: %d\n", ret);
+			 "ibv_destroy_comp_action failed: %d\n", ret);
+	else
+		ibv_free_user_buf(action->ibv_buf);
 	free(action);
 	return ret ? -ret : FI_SUCCESS;
 }
@@ -754,16 +756,16 @@ static struct fi_ops efa_comp_action_fi_ops = {
 };
 
 /*
- * Translate a public memory modify type into the efadv comp_mem_modify_type.
- * Returns 0 and sets *efadv_type on success, a negative fi errno otherwise.
+ * Translate a public memory modify type into the ibv comp_mem_modify_type.
+ * Returns 0 and sets *ibv_type on success, a negative fi errno otherwise.
  */
 static int
-efa_domain_fi_to_efadv_mem_modify_type(enum fi_efa_mem_modify_type fi_type,
-				       uint16_t *efadv_type)
+efa_domain_fi_to_ibv_mem_modify_type(enum fi_efa_mem_modify_type fi_type,
+				       enum ibv_comp_mem_action_modify_type *ibv_type)
 {
 	switch (fi_type) {
 	case FI_EFA_MEM_COMP_ACTION_SET_INITIATOR_VAL:
-		*efadv_type = EFADV_MEM_COMP_ACTION_SET_INITIATOR_VAL;
+		*ibv_type = IBV_COMP_MEM_ACTION_SET_INITIATOR_OFF_VAL;
 		return FI_SUCCESS;
 	default:
 		return -FI_EINVAL;
@@ -774,7 +776,8 @@ efa_domain_fi_to_efadv_mem_modify_type(enum fi_efa_mem_modify_type fi_type,
  * comp_mask, flags and reserved must be zero today. The device writes
  * mem_modify_size bytes into a region of mem_size bytes at location. Only 1, 2 and
  * 4 byte writes exist, the target must be aligned to the write, and a region
- * larger than one write is not supported yet.
+ * larger than one write is not supported yet. A VA location needs ptr; a
+ * dma-buf location is described by its fd and offset.
  */
 static int
 efa_domain_check_mem_comp_action_attr(struct fi_efa_mem_comp_action_attr *attr)
@@ -825,11 +828,32 @@ efa_domain_check_mem_comp_action_attr(struct fi_efa_mem_comp_action_attr *attr)
 		return -FI_EOPNOTSUPP;
 	}
 
-	if (attr->location.type == FI_EFA_MEMORY_LOCATION_VA &&
-	    (uintptr_t) attr->location.ptr % attr->mem_modify_size) {
-		EFA_WARN(FI_LOG_DOMAIN,
-			 "Memory completion action target %p is not aligned to mem_modify_size %u\n",
-			 attr->location.ptr, attr->mem_modify_size);
+	switch (attr->location.type) {
+	case FI_EFA_MEMORY_LOCATION_VA:
+		if (!attr->location.ptr) {
+			EFA_WARN(FI_LOG_DOMAIN,
+				 "ptr is required for VA memory location\n");
+			return -FI_EINVAL;
+		}
+		if ((uintptr_t) attr->location.ptr % attr->mem_modify_size) {
+			EFA_WARN(FI_LOG_DOMAIN,
+				 "Memory completion action target %p is not aligned to mem_modify_size %u\n",
+				 attr->location.ptr, attr->mem_modify_size);
+			return -FI_EINVAL;
+		}
+		break;
+	case FI_EFA_MEMORY_LOCATION_DMABUF:
+		if (attr->location.dmabuf.offset % attr->mem_modify_size) {
+			EFA_WARN(FI_LOG_DOMAIN,
+				 "Memory completion action dma-buf offset %" PRIu64
+				 " is not aligned to mem_modify_size %u\n",
+				 attr->location.dmabuf.offset, attr->mem_modify_size);
+			return -FI_EINVAL;
+		}
+		break;
+	default:
+		EFA_WARN(FI_LOG_DOMAIN, "Unknown memory location type %u\n",
+			 attr->location.type);
 		return -FI_EINVAL;
 	}
 
@@ -841,13 +865,17 @@ efa_domain_create_mem_comp_action(struct fid_domain *domain_fid,
 				  struct fi_efa_mem_comp_action_attr *attr,
 				  struct fid_efa_comp_action **action_fid)
 {
-	struct efadv_mem_comp_action_init_attr efa_attr = {0};
+	struct ibv_comp_mem_action_init_attr mem_attr = {0};
+	struct ibv_comp_action_wr_trigger_attr trigger_attr = {0};
 	struct efa_comp_action *action;
 	struct efa_domain *domain;
+	const struct fi_efa_memory_location *loc;
+	uint64_t buf_offset = 0;
 	int ret;
 
 	if (!attr || !action_fid)
 		return -FI_EINVAL;
+	loc = &attr->location;
 
 	if (!efa_device_support_comp_action())
 		return -FI_EOPNOTSUPP;
@@ -859,8 +887,8 @@ efa_domain_create_mem_comp_action(struct fid_domain *domain_fid,
 	if (ret)
 		return ret;
 
-	ret = efa_domain_fi_to_efadv_mem_modify_type(
-		attr->mem_modify_type, &efa_attr.comp_mem_modify_type);
+	ret = efa_domain_fi_to_ibv_mem_modify_type(
+		attr->mem_modify_type, &mem_attr.modify_type);
 	if (ret) {
 		EFA_WARN(FI_LOG_DOMAIN,
 			 "Unsupported memory completion action modify type %d\n",
@@ -868,33 +896,59 @@ efa_domain_create_mem_comp_action(struct fid_domain *domain_fid,
 		return ret;
 	}
 
-	ret = efa_domain_fi_to_efadv_memory_location(&attr->location,
-						     &efa_attr.comp_mem);
-	if (ret)
-		return ret;
-
-	efa_attr.pd = domain->ibv_pd;
-	efa_attr.mem_modify_size = attr->mem_modify_size;
-	efa_attr.mem_size = attr->mem_size;
-
 	action = calloc(1, sizeof(*action));
 	if (!action)
 		return -FI_ENOMEM;
 
-	action->efadv_action = efadv_create_mem_comp_action(
-		domain->device->ibv_ctx, &efa_attr, sizeof(efa_attr));
-	if (!action->efadv_action) {
+	if (loc->type == FI_EFA_MEMORY_LOCATION_DMABUF) {
+		action->ibv_buf = ibv_alloc_user_buf(domain->ibv_pd, NULL,
+						     loc->dmabuf.offset + attr->mem_size,
+						     loc->dmabuf.fd);
+		buf_offset = loc->dmabuf.offset;
+	} else {
+		action->ibv_buf = ibv_alloc_user_buf(domain->ibv_pd, loc->ptr,
+						     attr->mem_size, -1);
+	}
+
+	if (!action->ibv_buf) {
 		ret = -errno;
-		EFA_WARN(FI_LOG_DOMAIN,
-			 "efadv_create_mem_comp_action failed: %d\n", ret);
+		EFA_WARN(FI_LOG_DOMAIN, "ibv_alloc_user_buf failed: %d\n", ret);
 		free(action);
 		return ret;
+	}
+
+	mem_attr.buf = action->ibv_buf;
+	mem_attr.offset = buf_offset;
+	mem_attr.length = attr->mem_size;
+	mem_attr.modify_size = attr->mem_modify_size;
+
+	action->ibv_action = ibv_create_comp_mem_action(
+		domain->device->ibv_ctx, &mem_attr);
+	if (!action->ibv_action) {
+		ret = -errno;
+		EFA_WARN(FI_LOG_DOMAIN,
+			 "ibv_create_comp_mem_action failed: %d\n", ret);
+		ibv_free_user_buf(action->ibv_buf);
+		free(action);
+		return ret;
+	}
+
+	trigger_attr.pd = domain->ibv_pd;
+	ret = ibv_comp_action_enable_wr_trigger(&action->ibv_action->comp_action,
+						&trigger_attr);
+	if (ret) {
+		EFA_WARN(FI_LOG_DOMAIN,
+			 "ibv_comp_action_enable_wr_trigger failed: %d\n", ret);
+		ibv_destroy_comp_action(&action->ibv_action->comp_action);
+		ibv_free_user_buf(action->ibv_buf);
+		free(action);
+		return -ret;
 	}
 
 	action->comp_action.fid.fclass = FI_CLASS_UNSPEC;
 	action->comp_action.fid.ops = &efa_comp_action_fi_ops;
 	action->comp_action.action_id =
-		action->efadv_action->comp_action.action_id;
+		action->ibv_action->comp_action.trigger_id;
 
 	*action_fid = &action->comp_action;
 	return FI_SUCCESS;

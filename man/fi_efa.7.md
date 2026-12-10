@@ -298,7 +298,9 @@ struct fi_efa_ops_comp_action {
   which the target memory is the application's to free. The action id a work
   request names the action by is read with *fid_efa_comp_action_get_id()*; for
   an action executed at the target (a remote action) that id must be
-  communicated out of band from the target to the initiator.
+  communicated out of band from the target to the initiator. A dmabuf
+  *location* is described by its `fd` and `offset` alone. Its `ptr` is not
+  used.
 
 *query_max_comp_actions*
 : Reports how many completion actions the domain can have registered at once.
@@ -330,7 +332,9 @@ struct fi_efa_ops_comp_action {
 *comp_mask*, *flags* or *reserved* (all reserved to be zero today, so they are
 rejected rather than silently ignored), a *mem_modify_size* other than 1, 2 or
 4, a *mem_size* that is not a non-zero multiple of *mem_modify_size*, a VA
-*location* not aligned to *mem_modify_size*, and a *mem_modify_type* outside
+*location* whose `ptr` is NULL or not aligned to *mem_modify_size*, a dmabuf
+*location* whose `offset` is not aligned to *mem_modify_size*, a *location*
+type other than VA or dmabuf, and a *mem_modify_type* outside
 *enum fi_efa_mem_modify_type*. A *mem_size* larger than *mem_modify_size* is
 rejected with *-FI_EOPNOTSUPP*: selecting where in a larger region a work
 request writes would be a new data-path field and feature bit, not a change to
@@ -341,9 +345,9 @@ The control path uses the following types, all defined in *rdma/fi_ext_efa.h*.
 section below.
 
 ```c
-/* How a memory completion action modifies its target. Mirrors efadv
- * comp_mem_modify_type: SET_INITIATOR_VAL writes (sets, does not accumulate) a
- * value the initiator supplies per work request. */
+/* How a memory completion action modifies its target. Maps to the verbs
+ * IBV_COMP_MEM_ACTION_SET_INITIATOR_OFF_VAL: SET_INITIATOR_VAL writes (sets,
+ * does not accumulate) a value the initiator supplies per work request. */
 enum fi_efa_mem_modify_type {
 	FI_EFA_MEM_COMP_ACTION_SET_INITIATOR_VAL = 0,
 };
@@ -458,8 +462,10 @@ Constraints:
   attached.
 - Where the device lacks completion action support, *fi_setopt()* fails and
   the endpoint is never action enabled, so the flag is rejected with
-  *-FI_EINVAL* by the rule above. A libfabric built without completion action
-  support rejects *FI_EFA_EXTENDED_MSG* itself, with *-FI_EOPNOTSUPP*.
+  *-FI_EINVAL* by the rule above. Completion action support requires a
+  libfabric built against an rdma-core with the generic completion action
+  verbs (*ibv_create_comp_mem_action()* and related); a libfabric built without
+  it rejects *FI_EFA_EXTENDED_MSG* itself, with *-FI_EOPNOTSUPP*.
 - Local and remote actions are independent: attach either or both.
 - The device decides which completions can trigger an action, as
   *query_comp_action_supp_ops()* reports. A local action fires on the write's

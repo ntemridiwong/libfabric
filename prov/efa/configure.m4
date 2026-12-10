@@ -95,8 +95,10 @@ AC_DEFUN([FI_EFA_CONFIGURE],[
 	have_ibv_get_cq_event=0
 	have_efadv_create_comp_cntr=0
 	have_ibv_query_comp_cntr_caps=0
-	have_efadv_create_mem_comp_action=0
-	have_efadv_destroy_comp_action=0
+	have_ibv_create_comp_mem_action=0
+	have_ibv_destroy_comp_action=0
+	have_ibv_comp_action_enable_wr_trigger=0
+	have_ibv_alloc_user_buf=0
 	have_efadv_get_max_inline_data=0
 	have_efadv_action_block_offset=0
 	have_efadv_comp_action=0
@@ -267,15 +269,25 @@ AC_DEFUN([FI_EFA_CONFIGURE],[
 			[have_efadv_create_comp_cntr=0],
 			[[#include <infiniband/efadv.h>]])
 
-		AC_CHECK_DECL([efadv_create_mem_comp_action],
-			[have_efadv_create_mem_comp_action=1],
-			[have_efadv_create_mem_comp_action=0],
-			[[#include <infiniband/efadv.h>]])
+		AC_CHECK_DECL([ibv_create_comp_mem_action],
+			[have_ibv_create_comp_mem_action=1],
+			[have_ibv_create_comp_mem_action=0],
+			[[#include <infiniband/verbs.h>]])
 
-		AC_CHECK_DECL([efadv_destroy_comp_action],
-			[have_efadv_destroy_comp_action=1],
-			[have_efadv_destroy_comp_action=0],
-			[[#include <infiniband/efadv.h>]])
+		AC_CHECK_DECL([ibv_destroy_comp_action],
+			[have_ibv_destroy_comp_action=1],
+			[have_ibv_destroy_comp_action=0],
+			[[#include <infiniband/verbs.h>]])
+
+		AC_CHECK_DECL([ibv_comp_action_enable_wr_trigger],
+			[have_ibv_comp_action_enable_wr_trigger=1],
+			[have_ibv_comp_action_enable_wr_trigger=0],
+			[[#include <infiniband/verbs.h>]])
+
+		AC_CHECK_DECL([ibv_alloc_user_buf],
+			[have_ibv_alloc_user_buf=1],
+			[have_ibv_alloc_user_buf=0],
+			[[#include <infiniband/verbs.h>]])
 
 		dnl The direct data path writes the action block at the offset
 		dnl efadv_query_qp_wqs reports, so the member is required.
@@ -382,11 +394,14 @@ AC_DEFUN([FI_EFA_CONFIGURE],[
 		[$have_ibv_query_port_speed],
 		[Indicates if ibv_query_port_speed is available])
 
-	dnl Completion actions need the create/destroy verbs, the inline-size
-	dnl query used to report the reduced inject size, and the queried
-	dnl position of the action block in a WQE.
-	AS_IF([test "$have_efadv_create_mem_comp_action" = "1" -a \
-		    "$have_efadv_destroy_comp_action" = "1" -a \
+	dnl Completion actions need the generic verbs, the ibv_buf that
+	dnl describes the target memory, the inline-size query used to report
+	dnl the reduced inject size, and the queried position of the action
+	dnl block in a WQE.
+	AS_IF([test "$have_ibv_create_comp_mem_action" = "1" -a \
+		    "$have_ibv_destroy_comp_action" = "1" -a \
+		    "$have_ibv_comp_action_enable_wr_trigger" = "1" -a \
+		    "$have_ibv_alloc_user_buf" = "1" -a \
 		    "$have_efadv_get_max_inline_data" = "1" -a \
 		    "$have_efadv_action_block_offset" = "1"],
 		[have_efadv_comp_action=1],
